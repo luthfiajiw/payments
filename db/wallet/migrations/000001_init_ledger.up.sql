@@ -39,66 +39,66 @@ CREATE INDEX entries_account_id_idx ON entries (account_id);
 
 -- Sebuah transaksi harus punya entries, dan debit kreditnya harus sama
 -- di semua currency. Diperiksa pada saat COMMIT, saat semua entries tersedia.
--- CREATE FUNCTION check_transaction_balanced() RETURNS trigger
--- LANGUAGE plpgsql AS $$
--- DECLARE
---   tx_id uuid;
--- BEGIN
---   IF TG_TABLE_NAME = 'transactions' THEN
---     tx_id := NEW.id;
---   ELSE
---     tx_id := NEW.transaction_id;
---   END IF;
---
---   -- Cek transaksi harus punya entries
---   IF NOT EXISTS (SELECT 1 FROM entries WHERE transaction_id = tx_id) THEN
---     RAISE EXCEPTION 'transaction % has no entries', tx_id
---       USING ERRCODE = 'check_violation';
---   END IF;
---
---   -- Group entries transaction by currency
---   IF EXISTS (
---     SELECT 1
---     FROM entries
---     WHERE transaction_id = tx_id
---     GROUP BY currency
---     HAVING sum(CASE direction WHEN 'debit' THEN amount ELSE -amount END) <> 0
---   ) THEN 
---       RAISE EXCEPTION 'transaction % is not balanced', tx_id
---         USING ERRCODE = 'check_violation';
---   END IF;
---
---   RETURN NULL;
--- END;
--- $$;
---
--- CREATE CONSTRAINT TRIGGER transactions_balanced
---   AFTER INSERT ON transactions
---   DEFERRABLE INITIALLY DEFERRED
---   FOR EACH ROW EXECUTE FUNCTION check_transaction_balanced();
---
--- CREATE CONSTRAINT TRIGGER entries_balanced
---   AFTER INSERT ON entries
---   DEFERRABLE INITIALLY DEFERRED
---   FOR EACH ROW EXECUTE FUNCTION check_transaction_balanced();
---
--- -- Ledger hanya bisa dibuat/ditambahkan
--- -- jika ada kesalahan memperbaikinya dengan membalik transaction
--- CREATE FUNCTION forbid_ledger_changes() RETURNS trigger
--- LANGUAGE plpgsql AS $$
--- BEGIN
---   RAISE EXCEPTION '% is append-only, post a reversing transaction instead', TG_TABLE_NAME
---     USING ERRCODE = 'restrict_violation';
--- END;
--- $$;
---
--- CREATE TRIGGER transactions_append_only
---   BEFORE UPDATE OR DELETE ON transactions
---   FOR EACH ROW EXECUTE FUNCTION forbid_ledger_changes();
---
--- CREATE TRIGGER entries_append_only
---   BEFORE UPDATE OR DELETE ON entries
---   FOR EACH ROW EXECUTE FUNCTION forbid_ledger_changes();
+CREATE FUNCTION check_transaction_balanced() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+  tx_id uuid;
+BEGIN
+  IF TG_TABLE_NAME = 'transactions' THEN
+    tx_id := NEW.id;
+  ELSE
+    tx_id := NEW.transaction_id;
+  END IF;
+
+  -- Cek transaksi harus punya entries
+  IF NOT EXISTS (SELECT 1 FROM entries WHERE transaction_id = tx_id) THEN
+    RAISE EXCEPTION 'transaction % has no entries', tx_id
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- Group entries transaction by currency
+  IF EXISTS (
+    SELECT 1
+    FROM entries
+    WHERE transaction_id = tx_id
+    GROUP BY currency
+    HAVING sum(CASE direction WHEN 'debit' THEN amount ELSE -amount END) <> 0
+  ) THEN 
+      RAISE EXCEPTION 'transaction % is not balanced', tx_id
+        USING ERRCODE = 'check_violation';
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER transactions_balanced
+  AFTER INSERT ON transactions
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION check_transaction_balanced();
+
+CREATE CONSTRAINT TRIGGER entries_balanced
+  AFTER INSERT ON entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION check_transaction_balanced();
+
+-- Ledger hanya bisa dibuat/ditambahkan
+-- jika ada kesalahan memperbaikinya dengan membalik transaction
+CREATE FUNCTION forbid_ledger_changes() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only, post a reversing transaction instead', TG_TABLE_NAME
+    USING ERRCODE = 'restrict_violation';
+END;
+$$;
+
+CREATE TRIGGER transactions_append_only
+  BEFORE UPDATE OR DELETE ON transactions
+  FOR EACH ROW EXECUTE FUNCTION forbid_ledger_changes();
+
+CREATE TRIGGER entries_append_only
+  BEFORE UPDATE OR DELETE ON entries
+  FOR EACH ROW EXECUTE FUNCTION forbid_ledger_changes();
 
 -- Balance berasal dari entries, bukan disimpan
 CREATE VIEW account_balances AS
